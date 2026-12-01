@@ -633,6 +633,24 @@ function cleanMood(raw) {
 
 // ---- A "no" lasts all day (#53) -------------------------------------------
 
+// How many meals 🕘 Historial shows (#56).
+export const HISTORY_MAX = 20;
+
+/**
+ * 🕘 Historial (#56): the last meals logged on this phone (👉, "Cocinar
+ * igual", picked from the list), newest first, at most `limit`:
+ * [{event, main, side}], `side` null when the meal had none or it was
+ * deleted since. A meal whose dish was deleted since is left out.
+ */
+export function recentMeals(events, dishes, limit = HISTORY_MAX) {
+  const byId = new Map(dishes.map((d) => [d.id, d]));
+  return events
+    .filter((e) => isEaten(e) && byId.has(e.dishId))
+    .sort((a, b) => b.time - a.time)
+    .slice(0, limit)
+    .map((event) => ({ event, main: byId.get(event.dishId), side: (event.sideId && event.sideId !== event.dishId && byId.get(event.sideId)) || null }));
+}
+
 /**
  * The mains banned for the rest of today: a 👈 or a 🛒 → "Otra opción" from
  * the card since the start of the local day. A side swapped away for missing

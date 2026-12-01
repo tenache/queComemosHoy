@@ -24,6 +24,7 @@ import {
   isMissing,
   logAfterMeal,
   logCardAction,
+  recentMeals,
   localDay,
   markInStock,
   markMissing,
@@ -157,6 +158,8 @@ const ui = {
   groupForm: newGroupForm(),
   groupLists: readCachedGroupLists(), // {code: {code, time, you, groupName, members, picks}}: each group's last list
   openGroups: new Set(), // the codes of the groups opened in Ajustes, to see their members
+  history: false, // while the 🕘 Historial sheet is open (#56)
+  historyFrom: null, // the time of the meal whose recipe was opened from it, to land back on its row
   friends: null, // dishId while the "💞 También lo eligieron" sheet is open (over the card, or over the list)
   keepCard: null, // the dish put on the card from Amigos (#40): the mood question, if it shows then, leaves it there
   dishSearch: '', // Comidas (#46): what's typed in the search
@@ -374,7 +377,7 @@ function mealName(main, side) {
 const mealIngredients = (main, side) => [...new Set([...main.ingredients, ...(side?.ingredients ?? [])])];
 
 function checkAfterMeal() {
-  if (ui.afterMeal || ui.sheet || ui.sideSheet || ui.favorites || ui.friends) return;
+  if (ui.afterMeal || ui.sheet || ui.sideSheet || ui.favorites || ui.friends || ui.history) return;
   const due = afterMealDue(state.events, state.dishes, Date.now());
   if (!due) return;
   ui.afterMeal = { event: due.event, dishId: due.dish.id, selected: new Set(), verdict: null };
@@ -623,6 +626,8 @@ const wheelView = createWheelView({
 });
 
 const wheelButton = (cls = '') => button(`🎡 ${t('wheelOpen')}`, wheelView.open, cls);
+// 🕘 Historial (#56): under everything else on Hoy.
+const historyButton = () => button(`🕘 ${t('historyOpen')}`, openHistory, 'ghost wide history-open');
 
 function viewToday() {
   if (ui.wheel) return wheelView.view();
@@ -636,7 +641,7 @@ function viewToday() {
   );
 
   cardKeys = null;
-  if (ui.cooked && dishById(ui.cooked.dishId)) return [header, viewCooked()];
+  if (ui.cooked && dishById(ui.cooked.dishId)) return [header, viewCooked(), historyButton()];
 
   ensureCurrent();
   const pinned = dishById(ui.pinnedSide);
@@ -659,6 +664,7 @@ function viewToday() {
         h('p', null, t(out ? 'pinnedRanOutText' : 'pinnedNoneText', { name })),
         button(`📌 ${t('unpinShort')}`, unpin, 'primary'),
       ),
+      historyButton(),
     ];
   }
   if (out && !deliveryDeclinedToday(state, Date.now())) return [header, ...viewDeliveryCard()];
@@ -673,6 +679,7 @@ function viewToday() {
         button(`📖 ${t('pickFromList')}`, openPicker, 'pick-open'),
       ),
       wheelButton('wide'),
+      historyButton(),
     ];
   }
   if (!dish) {
@@ -688,6 +695,7 @@ function viewToday() {
         state.dishes.length > 0 && button(`📖 ${t('pickFromList')}`, openPicker, 'pick-open'),
       ),
       wheelButton('wide'),
+      historyButton(),
     ];
   }
 
@@ -775,6 +783,7 @@ function viewToday() {
       h('button', { type: 'button', class: 'action yes', onclick: swipeRight }, h('span', { 'aria-hidden': 'true' }, '👉'), t('actionCook')),
     ),
     h('div', { class: 'row more' }, button(`📖 ${t('pickFromList')}`, openPicker, 'pick-open'), wheelButton()),
+    historyButton(),
     h('p', { class: 'hint' }, t('swipeHint')),
   ];
 }
@@ -804,6 +813,7 @@ function viewDeliveryCard() {
       h('button', { type: 'button', class: 'action yes', onclick: deliveryRight }, h('span', { 'aria-hidden': 'true' }, '👉'), t('deliveryYes')),
     ),
     h('div', { class: 'row more' }, button(`📖 ${t('pickFromList')}`, openPicker, 'pick-open')),
+    historyButton(),
   ];
 }
 
@@ -2765,6 +2775,76 @@ function overlaySide() {
   );
 }
 
+// ---- 🕘 Historial (#56) ---------------------------------------------------
+
+function openHistory() {
+  ui.history = true;
+  render();
+  document.querySelector('#overlay .sheet-foot button')?.focus();
+}
+
+/** A recipe opened from 🕘 Historial closed: back on the row that opened it (or the sheet's Cerrar). */
+function focusHistoryRow() {
+  if (!ui.history || ui.recipe) return;
+  const row = ui.historyFrom != null && document.querySelector(`#overlay [data-history="${ui.historyFrom}"]`);
+  (row || document.querySelector('#overlay .sheet-foot button'))?.focus();
+}
+
+/** Back to Hoy, on the 🕘 button that opened it. */
+function closeHistory() {
+  ui.history = false;
+  render();
+  document.querySelector('#view .history-open')?.focus({ preventScroll: true });
+}
+
+/** "hoy a las 21:10", "ayer a las…", "el lunes a las…", and the date when it's more than a week ago. */
+function historyWhen(time) {
+  const d = new Date(time);
+  const now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86_400_000);
+  if (days < 7) return whenText(time); // also a meal "in the future" (a clock ahead, an import): a day and a time, not a bare date
+  return d.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+function overlayHistory() {
+  const meals = recentMeals(state.events, state.dishes);
+  return sheet(
+    t('historyTitle'),
+    meals.length === 0
+      ? h('p', { class: 'help' }, t('historyEmpty'))
+      : [
+          h('p', { class: 'help' }, t('historyHelp')),
+          h(
+            'ul',
+            { class: 'list history-list' },
+            meals.map(({ event, main, side }) => {
+              const when = historyWhen(event.time);
+              return h(
+                'li',
+                { class: 'list-item' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'list-row',
+                    'aria-label': t('historyRecipeOf', { name: mealName(main, side), when }),
+                    'data-history': String(event.time),
+                    onclick: () => {
+                      ui.historyFrom = event.time;
+                      openRecipe(main.id, side?.id ?? null);
+                    },
+                  },
+                  h('span', { class: 'list-emoji', style: `background:${gradientFor(main)}`, 'aria-hidden': 'true' }, side ? `${main.emoji}${side.emoji}` : main.emoji),
+                  h('span', { class: 'list-text' }, h('span', { class: 'list-name' }, mealName(main, side)), h('span', { class: 'list-meta' }, when)),
+                ),
+              );
+            }),
+          ),
+        ],
+    h('div', { class: 'row sheet-foot' }, button(t('close'), closeHistory)),
+  );
+}
+
 // ---- Recipes and macros ------------------------------------------------
 
 function openRecipe(mainId, sideId = null) {
@@ -2876,6 +2956,7 @@ function overlayRecipe() {
       button(t('close'), () => {
         ui.recipe = null;
         render();
+        focusHistoryRow();
       }),
     ),
   );
@@ -3042,6 +3123,7 @@ function switchTab(tab) {
   }
   ui.tab = tab;
   ui.editing = null;
+  ui.history = false;
   endPicking(); // another tab, or Comidas' own button: a list to edit again
   wheelView.close();
   if (tab === 'settings' || tab === 'friends') refreshGroupList(true);
@@ -3088,9 +3170,10 @@ function render() {
   if (ui.sheet && !dishById(ui.sheet.dishId)) ui.sheet = null;
   if (ui.sideSheet && !dishById(ui.sideSheet.mainId)) ui.sideSheet = null;
   if (ui.recipe && !dishById(ui.recipe.mainId)) ui.recipe = null;
+  if (ui.tab !== 'today') ui.history = false; // 🕘 Historial is Hoy's (#56): also after "Agregar receta", which changes the tab itself
   // Ask how the cook is once a day, then (only the first time) for favourites:
   // on Hoy, when nothing else is open.
-  const quiet = !ui.afterMeal && !ui.sheet && !ui.sideSheet && !ui.recipe && !ui.friends && !ui.cooked && !ui.wheel;
+  const quiet = !ui.afterMeal && !ui.sheet && !ui.sideSheet && !ui.recipe && !ui.friends && !ui.history && !ui.cooked && !ui.wheel;
   if (!ui.mood && !ui.favorites && moodToday(state, Date.now()) === null && !ui.readOnly && ui.tab === 'today' && quiet) {
     ui.mood = true;
   }
@@ -3121,7 +3204,9 @@ function render() {
               ? overlayFriends()
               : ui.recipe
                 ? overlayRecipe()
-                : null;
+                : ui.history
+                  ? overlayHistory()
+                  : null;
   $('overlay').replaceChildren(...(overlay ? [overlay] : []));
   document.body.classList.toggle('has-overlay', Boolean(overlay));
 }
@@ -3224,6 +3309,10 @@ document.addEventListener('keydown', (e) => {
     closeFriends();
     return;
   }
+  if (e.key === 'Escape' && ui.history && !ui.recipe && !ui.afterMeal && !ui.mood && !ui.favorites && !ui.sheet && !ui.sideSheet && !ui.friends) {
+    closeHistory();
+    return;
+  }
   if (e.key === 'Escape' && ui.sideSheet && !ui.afterMeal && !ui.favorites && !ui.sheet) {
     closeSideSheet();
     return;
@@ -3233,6 +3322,7 @@ document.addEventListener('keydown', (e) => {
     ui.sideSheet = null;
     ui.recipe = null;
     render();
+    focusHistoryRow();
     return;
   }
   // Comidas in pick mode (#48): Escape leaves it, when no sheet is over it.
@@ -3240,7 +3330,7 @@ document.addEventListener('keydown', (e) => {
     closePicker();
     return;
   }
-  if (ui.tab !== 'today' || ui.wheel || ui.cooked || ui.sheet || ui.sideSheet || ui.favorites || ui.mood || ui.recipe || ui.friends || ui.afterMeal) return;
+  if (ui.tab !== 'today' || ui.wheel || ui.cooked || ui.sheet || ui.sideSheet || ui.favorites || ui.mood || ui.recipe || ui.friends || ui.history || ui.afterMeal) return;
   if (e.target.closest?.('input, textarea, select')) return;
   if (e.key === 'ArrowRight') cardKeys?.right();
   else if (e.key === 'ArrowLeft') cardKeys?.left();

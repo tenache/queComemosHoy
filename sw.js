@@ -6,7 +6,7 @@
 // version; the page then shows "Hay una versión nueva" and the user reloads
 // into it.
 
-const VERSION = 'v1-e1feb982';
+const VERSION = 'v1-677c6789';
 const CACHE = `qch-shell-${VERSION}`;
 const SHELL = [
   './',

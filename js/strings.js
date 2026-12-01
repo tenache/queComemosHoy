@@ -305,6 +305,12 @@ const STRINGS = {
     friendsOffline: 'Sin conexión.',
     friendsOnDay: 'el {day}',
     friendsAt: '{day} a las {time}',
+    // 🕘 Historial (#56)
+    historyOpen: 'Historial',
+    historyTitle: '🕘 Historial',
+    historyHelp: 'Tus últimas comidas. Tocá una para ver la receta.',
+    historyEmpty: 'Todavía no elegiste ninguna comida.',
+    historyRecipeOf: 'Receta de {name}, {when}',
     friendsDeleted: 'La borraste de Comidas',
     friendsNotAMain: 'Es un acompañamiento',
     friendsReplaceCooked: 'Ya anotaste {cooked}. Si ves {name}, no vas a poder deshacer {cooked}. ¿Seguir?',

@@ -681,6 +681,22 @@ button.chip[aria-pressed='true'] {
   font-size: 0.88rem;
 }
 
+/* 🕘 Historial (#56): under the card's buttons, quieter than them. */
+.history-open {
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+
+.history-list {
+  margin: 0;
+}
+
+/* A main and its side share the tile: two emoji in the space of one. */
+.history-list .list-emoji {
+  font-size: 20px;
+  letter-spacing: -2px;
+}
+
 /* ---- Delivery wheel ---- */
 
 .wheel-wrap {
