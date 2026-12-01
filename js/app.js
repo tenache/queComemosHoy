@@ -159,6 +159,7 @@ const ui = {
   groupLists: readCachedGroupLists(), // {code: {code, time, you, groupName, members, picks}}: each group's last list
   openGroups: new Set(), // the codes of the groups opened in Ajustes, to see their members
   history: false, // while the 🕘 Historial sheet is open (#56)
+  historyFrom: null, // the time of the meal whose recipe was opened from it, to land back on its row
   friends: null, // dishId while the "💞 También lo eligieron" sheet is open (over the card, or over the list)
   keepCard: null, // the dish put on the card from Amigos (#40): the mood question, if it shows then, leaves it there
   dishSearch: '', // Comidas (#46): what's typed in the search
@@ -2782,6 +2783,13 @@ function openHistory() {
   document.querySelector('#overlay .sheet-foot button')?.focus();
 }
 
+/** A recipe opened from 🕘 Historial closed: back on the row that opened it (or the sheet's Cerrar). */
+function focusHistoryRow() {
+  if (!ui.history || ui.recipe) return;
+  const row = ui.historyFrom != null && document.querySelector(`#overlay [data-history="${ui.historyFrom}"]`);
+  (row || document.querySelector('#overlay .sheet-foot button'))?.focus();
+}
+
 /** Back to Hoy, on the 🕘 button that opened it. */
 function closeHistory() {
   ui.history = false;
@@ -2794,7 +2802,7 @@ function historyWhen(time) {
   const d = new Date(time);
   const now = new Date();
   const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86_400_000);
-  if (days >= 0 && days < 7) return whenText(time);
+  if (days < 7) return whenText(time); // also a meal "in the future" (a clock ahead, an import): a day and a time, not a bare date
   return d.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 
@@ -2820,7 +2828,11 @@ function overlayHistory() {
                     type: 'button',
                     class: 'list-row',
                     'aria-label': t('historyRecipeOf', { name: mealName(main, side), when }),
-                    onclick: () => openRecipe(main.id, side?.id ?? null),
+                    'data-history': String(event.time),
+                    onclick: () => {
+                      ui.historyFrom = event.time;
+                      openRecipe(main.id, side?.id ?? null);
+                    },
                   },
                   h('span', { class: 'list-emoji', style: `background:${gradientFor(main)}`, 'aria-hidden': 'true' }, side ? `${main.emoji}${side.emoji}` : main.emoji),
                   h('span', { class: 'list-text' }, h('span', { class: 'list-name' }, mealName(main, side)), h('span', { class: 'list-meta' }, when)),
@@ -2944,6 +2956,7 @@ function overlayRecipe() {
       button(t('close'), () => {
         ui.recipe = null;
         render();
+        focusHistoryRow();
       }),
     ),
   );
@@ -3157,6 +3170,7 @@ function render() {
   if (ui.sheet && !dishById(ui.sheet.dishId)) ui.sheet = null;
   if (ui.sideSheet && !dishById(ui.sideSheet.mainId)) ui.sideSheet = null;
   if (ui.recipe && !dishById(ui.recipe.mainId)) ui.recipe = null;
+  if (ui.tab !== 'today') ui.history = false; // 🕘 Historial is Hoy's (#56): also after "Agregar receta", which changes the tab itself
   // Ask how the cook is once a day, then (only the first time) for favourites:
   // on Hoy, when nothing else is open.
   const quiet = !ui.afterMeal && !ui.sheet && !ui.sideSheet && !ui.recipe && !ui.friends && !ui.history && !ui.cooked && !ui.wheel;
@@ -3308,6 +3322,7 @@ document.addEventListener('keydown', (e) => {
     ui.sideSheet = null;
     ui.recipe = null;
     render();
+    focusHistoryRow();
     return;
   }
   // Comidas in pick mode (#48): Escape leaves it, when no sheet is over it.

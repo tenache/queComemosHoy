@@ -60,3 +60,9 @@ test('recentMeals: a deleted dish is left out, a deleted side just drops; the lo
   assert.deepEqual(events, copy);
   assert.deepEqual(recentMeals([], state.dishes), []);
 });
+
+test('recentMeals: a side that is the main itself (an odd import) is no side', () => {
+  const { state, main } = setup();
+  const meals = recentMeals([{ dishId: main.id, action: ACTIONS.COOK, time: T0, missing: [], sideId: main.id }], state.dishes);
+  assert.equal(meals[0].side, null);
+});

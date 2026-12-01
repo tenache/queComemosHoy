@@ -648,7 +648,7 @@ export function recentMeals(events, dishes, limit = HISTORY_MAX) {
     .filter((e) => isEaten(e) && byId.has(e.dishId))
     .sort((a, b) => b.time - a.time)
     .slice(0, limit)
-    .map((event) => ({ event, main: byId.get(event.dishId), side: (event.sideId && byId.get(event.sideId)) || null }));
+    .map((event) => ({ event, main: byId.get(event.dishId), side: (event.sideId && event.sideId !== event.dishId && byId.get(event.sideId)) || null }));
 }
 
 /**
